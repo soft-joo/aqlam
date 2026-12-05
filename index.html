@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>أقلام - اكتب واربح من مقالاتك</title>
+<style>
+:root{--g:#0f766e;--g2:#115e59;--bg:#f6f8f7;--t:#1c2321;--m:#64706c;--b:#dfe6e3;--r:#b91c1c}
+*{box-sizing:border-box}body{margin:0;font-family:Tahoma,Arial,sans-serif;background:var(--bg);color:var(--t);line-height:1.8}
+header{background:var(--g);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header a{color:#fff;text-decoration:none;font-weight:bold}header .logo{font-size:22px}header nav{display:flex;gap:14px;flex:1;flex-wrap:wrap}
+main{max-width:900px;margin:20px auto;padding:0 14px}
+.card{background:#fff;border:1px solid var(--b);border-radius:12px;padding:16px;margin-bottom:14px}
+h1,h2,h3{margin:.3em 0}.muted{color:var(--m);font-size:14px}
+input,textarea,select{width:100%;padding:10px;border:1px solid var(--b);border-radius:8px;font:inherit;margin:4px 0 10px;background:#fff}
+textarea{min-height:260px}
+button,.btn{background:var(--g);color:#fff;border:0;border-radius:8px;padding:9px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover{background:var(--g2)}button.sec{background:#e5ebe9;color:var(--t)}button.red{background:var(--r)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{background:#fff;border:1px solid var(--b);border-radius:12px;padding:14px;text-align:center}.stat b{display:block;font-size:24px;color:var(--g)}
+.tag{display:inline-block;padding:1px 10px;border-radius:99px;font-size:13px;background:#e5ebe9}
+.pending,.requested{background:#fef3c7}.approved,.paid{background:#d1fae5}.rejected{background:#fee2e2}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px;border-bottom:1px solid var(--b);text-align:right;vertical-align:top}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}.msg{padding:10px;border-radius:8px;margin-bottom:10px}.err{background:#fee2e2}.ok{background:#d1fae5}
+.body p{margin:.7em 0}footer{text-align:center;color:var(--m);font-size:13px;padding:30px}
+</style></head><body>
+<header><a class="logo" href="#/">✍️ أقلام</a><nav id="nav"></nav></header>
+<main id="app"></main>
+<footer>أقلام - منصة للكتّاب العرب. الأرباح تُحسب على المشاهدات الفعلية الفريدة فقط.</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+const sb = supabase.createClient(AQLAM.SUPABASE_URL, AQLAM.SUPABASE_KEY);
+const $ = s=>document.querySelector(s), app=$('#app');
+let me=null, prof=null, settings={rate_per_1000:1,min_withdraw:5};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Number(n||0).toFixed(2);
+const dt=s=>new Date(s).toLocaleDateString('ar-EG');
+const stAr={pending:'قيد المراجعة',approved:'منشور',rejected:'مرفوض',requested:'قيد التحويل',paid:'تم التحويل'};
+function msg(t,ok){return `<div class="msg ${ok?'ok':'err'}">${esc(t)}</div>`}
+function viewerKey(){let k=localStorage.getItem('aq_vk');if(!k){k=crypto.randomUUID();localStorage.setItem('aq_vk',k)}return k}
+async function loadMe(){
+  const {data:{session}}=await sb.auth.getSession(); me=session?.user||null; prof=null;
+  if(me){const {data}=await sb.from('profiles').select('*').eq('id',me.id).single(); prof=data}
+  const {data:s}=await sb.from('settings').select('*'); (s||[]).forEach(x=>settings[x.key]=Number(x.value));
+  $('#nav').innerHTML = `<a href="#/">الرئيسية</a><a href="#/how">كيف تربح؟</a>`+(me?
+   `<a href="#/dash">لوحتي</a><a href="#/write">اكتب مقالا</a>${prof?.role==='admin'?'<a href="#/admin">الإدارة</a>':''}<a href="#/out" style="margin-inline-start:auto">خروج</a>`:
+   `<a href="#/login" style="margin-inline-start:auto">دخول / تسجيل</a>`);
+}
+async function route(){
+  await loadMe();
+  const [_, p, id]=(location.hash||'#/').split('/');
+  try{
+    if(p===''||p===undefined) return home();
+    if(p==='a') return article(id);
+    if(p==='how') return how();
+    if(p==='login') return login();
+    if(p==='out'){await sb.auth.signOut();location.hash='#/';return}
+    if(!me){location.hash='#/login';return}
+    if(p==='dash') return dash();
+    if(p==='write') return write(id);
+    if(p==='admin') return admin();
+    home();
+  }catch(e){app.innerHTML=msg(e.message||String(e))}
+}
+async function home(){
+  const {data}=await sb.from('articles').select('id,title,author_name,views,created_at,body').eq('status','approved').order('approved_at',{ascending:false}).limit(50);
+  app.innerHTML=`<div class="card"><h1>اكتب مقالك واربح من كل مشاهدة</h1><p>سجّل مجانا، انشر مقالاتك بعد مراجعتها، واربح ${money(settings.rate_per_1000)} لكل 1000 مشاهدة. عند وصول رصيدك إلى ${money(settings.min_withdraw)} اطلب السحب ونحوّل لك المبلغ.</p><a class="btn" href="#/${me?'write':'login'}">ابدأ الآن</a></div>`+
+  ((data||[]).map(a=>`<div class="card"><h3><a href="#/a/${a.id}">${esc(a.title)}</a></h3><div class="muted">${esc(a.author_name||'كاتب')} - ${dt(a.created_at)} - ${a.views} مشاهدة</div><p>${esc(a.body.slice(0,180))}...</p></div>`).join('')||'<div class="card muted">لا توجد مقالات منشورة بعد.</div>');
+}
+async function article(id){
+  const {data:a,error}=await sb.from('articles').select('*').eq('id',id).single();
+  if(error||!a){app.innerHTML=msg('المقال غير موجود');return}
+  app.innerHTML=`<div class="card"><h1>${esc(a.title)}</h1><div class="muted">${esc(a.author_name||'كاتب')} - ${dt(a.created_at)} - ${a.views} مشاهدة ${a.status!=='approved'?`<span class="tag ${a.status}">${stAr[a.status]}</span>`:''}</div><div class="body">${a.body.split(/\n+/).map(p=>`<p>${esc(p)}</p>`).join('')}</div></div>`;
+  if(a.status==='approved') setTimeout(()=>sb.rpc('register_view',{p_article:id,p_key:viewerKey()}),5000);
+}
+function how(){app.innerHTML=`<div class="card"><h2>كيف تربح؟</h2><ol><li>سجّل حسابا مجانيا.</li><li>اكتب مقالا أصليا (300 حرف على الأقل) وأرسله.</li><li>نراجع المقال، وعند الموافقة يُنشر.</li><li>تربح ${money(settings.rate_per_1000)} لكل 1000 مشاهدة فريدة (المشاهدة تُحسب مرة لكل زائر في اليوم).</li><li>عند وصول رصيدك إلى ${money(settings.min_withdraw)} اطلب السحب من لوحتك، وسنحوّل لك المبلغ ثم يُصفَّر رصيدك.</li></ol><p class="muted">المقالات المنسوخة أو المخالفة تُرفض، والمشاهدات الوهمية تُلغى والحساب يُحظر.</p></div>`}
+function login(){
+  app.innerHTML=`<div class="card"><div class="tabs"><button id="t1">دخول</button><button id="t2" class="sec">حساب جديد</button></div><div id="f"></div></div>`;
+  const draw=(reg)=>{$('#f').innerHTML=`<div id="m"></div>${reg?'<label>الاسم</label><input id="n">':''}<label>البريد الإلكتروني</label><input id="e" type="email" dir="ltr"><label>كلمة المرور (6 أحرف على الأقل)</label><input id="p" type="password" dir="ltr"><button id="go">${reg?'إنشاء الحساب':'دخول'}</button>`;
+   $('#go').onclick=async()=>{const e=$('#e').value.trim(),p=$('#p').value;
+    const r=reg?await sb.auth.signUp({email:e,password:p,options:{data:{name:$('#n').value.trim()}}}):await sb.auth.signInWithPassword({email:e,password:p});
+    if(r.error){$('#m').innerHTML=msg(r.error.message.includes('Invalid login')?'البريد أو كلمة المرور غير صحيحة':r.error.message);return}
+    if(reg&&!r.data.session){$('#m').innerHTML=msg('تم إنشاء الحساب. إن طُلب منك تأكيد البريد فافتح رسالة التأكيد ثم ادخل.',true);return}
+    location.hash='#/dash';route()}};
+  draw(false);$('#t1').onclick=()=>{$('#t1').className='';$('#t2').className='sec';draw(false)};$('#t2').onclick=()=>{$('#t2').className='';$('#t1').className='sec';draw(true)};
+}
+async function dash(note){
+  const [{data:arts},{data:ws}]=await Promise.all([sb.from('articles').select('*').eq('author_id',me.id).order('created_at',{ascending:false}),sb.from('withdrawals').select('*').eq('user_id',me.id).order('created_at',{ascending:false})]);
+  const open=(ws||[]).find(w=>w.status==='requested'), can=prof.balance>=settings.min_withdraw&&!open;
+  app.innerHTML=`${note||''}<div class="grid"><div class="stat"><b>${money(prof.balance)}</b>رصيدك الحالي</div><div class="stat"><b>${money(prof.total_earned)}</b>إجمالي الأرباح</div><div class="stat"><b>${(arts||[]).reduce((s,a)=>s+a.views,0)}</b>إجمالي المشاهدات</div></div><br>
+  <div class="card"><h3>السحب</h3><p class="muted">الحد الأدنى ${money(settings.min_withdraw)}. ${open?`لديك طلب سحب بمبلغ ${money(open.amount)} قيد التحويل.`:''}</p><button id="wd" ${can?'':'disabled style="opacity:.5"'}>اطلب سحب رصيدي</button></div>
+  <div class="card"><h3>بيانات الدفع</h3><label>الاسم</label><input id="pn" value="${esc(prof.name)}"><label>طريقة استلام الأموال (مثال: فودافون كاش، إنستا باي، PayPal)</label><input id="pm" value="${esc(prof.payment_method)}"><label>الرقم أو الحساب</label><input id="pd" dir="ltr" value="${esc(prof.payment_details)}"><button id="sp">حفظ</button></div>
+  <div class="card"><h3>مقالاتي</h3><table>${(arts||[]).map(a=>`<tr><td><a href="#/a/${a.id}">${esc(a.title)}</a>${a.reject_reason?`<div class="muted">سبب الرفض: ${esc(a.reject_reason)}</div>`:''}</td><td><span class="tag ${a.status}">${stAr[a.status]}</span></td><td>${a.views} مشاهدة</td><td>${money(a.earned)}</td><td>${a.status!=='approved'?`<a href="#/write/${a.id}">تعديل</a>`:''}</td></tr>`).join('')||'<tr><td class="muted">لم تكتب مقالا بعد.</td></tr>'}</table></div>
+  <div class="card"><h3>طلبات السحب</h3><table>${(ws||[]).map(w=>`<tr><td>${dt(w.created_at)}</td><td>${money(w.amount)}</td><td><span class="tag ${w.status}">${stAr[w.status]}</span></td><td>${esc(w.note)}</td></tr>`).join('')||'<tr><td class="muted">لا توجد طلبات.</td></tr>'}</table></div>`;
+  $('#sp').onclick=async()=>{const {error}=await sb.rpc('update_profile',{p_name:$('#pn').value,p_method:$('#pm').value,p_details:$('#pd').value});await loadMe();dash(msg(error?error.message:'تم الحفظ',!error))};
+  $('#wd').onclick=async()=>{if(!can)return;const {error}=await sb.rpc('request_withdrawal');await loadMe();dash(msg(error?error.message:'تم إرسال طلب السحب',!error))};
+}
+async function write(id){
+  let a={title:'',body:''};
+  if(id){const {data}=await sb.from('articles').select('*').eq('id',id).eq('author_id',me.id).single();if(data)a=data}
+  app.innerHTML=`<div class="card"><h2>${id?'تعديل المقال':'مقال جديد'}</h2><div id="m"></div><label>العنوان</label><input id="t" value="${esc(a.title)}"><label>المحتوى (فقرة في كل سطر، 300 حرف على الأقل، مقال أصلي غير منسوخ)</label><textarea id="b">${esc(a.body)}</textarea><button id="s">إرسال للمراجعة</button></div>`;
+  $('#s').onclick=async()=>{const {error}=id?await sb.rpc('edit_article',{p_id:id,p_title:$('#t').value,p_body:$('#b').value}):await sb.rpc('submit_article',{p_title:$('#t').value,p_body:$('#b').value});
+    if(error){$('#m').innerHTML=msg(error.message);return}location.hash='#/dash'};
+}
+async function admin(tab){
+  if(prof?.role!=='admin'){app.innerHTML=msg('غير مصرح');return}
+  tab=tab||'w';
+  let h=`<div class="tabs">${[['w','طلبات السحب'],['a','مراجعة المقالات'],['m','الأعضاء'],['s','الإعدادات']].map(([k,l])=>`<button class="${k===tab?'':'sec'}" onclick="admin('${k}')">${l}</button>`).join('')}</div><div id="am"></div><div class="card">`;
+  if(tab==='w'){const {data}=await sb.from('withdrawals').select('*,profiles(name,email)').order('created_at',{ascending:false});
+    h+=`<h3>طلبات السحب</h3><table><tr><th>العضو</th><th>المبلغ</th><th>الطريقة</th><th>الحالة</th><th></th></tr>${(data||[]).map(w=>`<tr><td>${esc(w.profiles?.name)}<div class="muted">${esc(w.profiles?.email)}</div></td><td>${money(w.amount)}</td><td>${esc(w.method)}<div dir="ltr">${esc(w.details)}</div></td><td><span class="tag ${w.status}">${stAr[w.status]}</span> ${dt(w.created_at)}</td><td>${w.status==='requested'?`<button onclick="paid('${w.id}')">تم التحويل وتصفير الرصيد</button> <button class="red" onclick="rejW('${w.id}')">رفض</button>`:''}</td></tr>`).join('')||'<tr><td>لا طلبات</td></tr>'}</table>`}
+  if(tab==='a'){const {data}=await sb.from('articles').select('*').order('created_at',{ascending:false}).limit(100);
+    h+=`<h3>المقالات</h3>${(data||[]).map(a=>`<div style="border-bottom:1px solid var(--b);padding:10px 0"><b>${esc(a.title)}</b> <span class="tag ${a.status}">${stAr[a.status]}</span><div class="muted">${esc(a.author_name)} - ${a.views} مشاهدة</div><details><summary>عرض المحتوى</summary>${a.body.split(/\n+/).map(p=>`<p>${esc(p)}</p>`).join('')}</details>${a.status!=='approved'?`<button onclick="rev('${a.id}','approved')">قبول ونشر</button> `:''}${a.status!=='rejected'?`<button class="red" onclick="rev('${a.id}','rejected')">رفض</button>`:''}</div>`).join('')}`}
+  if(tab==='m'){const {data}=await sb.rpc('admin_members');h+=`<h3>الأعضاء (${(data||[]).length})</h3><table><tr><th>الاسم</th><th>البريد</th><th>الرصيد</th><th>إجمالي الأرباح</th><th>المقالات</th></tr>${(data||[]).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.email)}</td><td>${money(m.balance)}</td><td>${money(m.total_earned)}</td><td>${m.articles}</td></tr>`).join('')}</table>`}
+  if(tab==='s'){h+=`<h3>الإعدادات</h3><label>سعر الألف مشاهدة ($)</label><input id="r" type="number" step="0.01" value="${settings.rate_per_1000}"><label>الحد الأدنى للسحب ($)</label><input id="mw" type="number" step="0.01" value="${settings.min_withdraw}"><button onclick="saveS()">حفظ</button>`}
+  app.innerHTML=h+'</div>';
+}
+async function rev(id,st){let r='';if(st==='rejected'){r=prompt('سبب الرفض:')||''}const {error}=await sb.rpc('admin_review_article',{p_id:id,p_status:st,p_reason:r});admin('a');if(error)$('#am').innerHTML=msg(error.message)}
+async function paid(id){if(!confirm('هل حوّلت المبلغ فعلا؟ سيُصفَّر رصيد العضو.'))return;const {error}=await sb.rpc('admin_mark_paid',{p_id:id,p_note:'تم التحويل'});admin('w');if(error)$('#am').innerHTML=msg(error.message)}
+async function rejW(id){const n=prompt('سبب الرفض:')||'';const {error}=await sb.rpc('admin_reject_withdrawal',{p_id:id,p_note:n});admin('w');if(error)$('#am').innerHTML=msg(error.message)}
+async function saveS(){await sb.rpc('admin_set_setting',{p_key:'rate_per_1000',p_value:$('#r').value});await sb.rpc('admin_set_setting',{p_key:'min_withdraw',p_value:$('#mw').value});await loadMe();admin('s')}
+window.addEventListener('hashchange',route);route();
+</script></body></html>
